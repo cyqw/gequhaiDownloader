@@ -141,7 +141,7 @@ struct LocalPlayer {
 
     const cached = SongMetaCache.get(this.context, key);
     if (cached !== null && (cached.lrc.length > 0 || cached.coverUrl.length > 0)) {
-      this.applyMeta(cached.coverUrl, cached.lrc);
+      await this.applyMeta(cached.coverUrl, cached.lrc);
       this.loadingKey = '';
       return;
     }
@@ -172,7 +172,7 @@ struct LocalPlayer {
       if (token !== this.loadToken) {
         return;
       }
-      this.applyMeta(meta.coverUrl, meta.lrc);
+      await this.applyMeta(meta.coverUrl, meta.lrc);
       if (meta.lrc.length > 0 || meta.coverUrl.length > 0) {
         SongMetaCache.put(this.context, key, meta.coverUrl, meta.lrc);
       }
@@ -266,13 +266,22 @@ struct LocalPlayer {
     return resolvedItem.length > 0 && resolvedFile.length > 0 && resolvedItem === resolvedFile;
   }
 
-  private applyMeta(coverUrl: string, lrc: string): void {
+  private async applyMeta(coverUrl: string, lrc: string): Promise<void> {
     this.coverUrl = coverUrl;
     this.lyricLines = parseLrc(lrc);
     this.lyricIndex = -1;
     this.updateLyricIndex(this.positionMs);
     if (this.lyricLines.length > 0) {
       this.scrollToIndex(0);
+    }
+    // 同步封面到 AVSession 通知栏/锁屏，使其显示原生音乐播放器样式。
+    if (coverUrl.length > 0) {
+      try {
+        await PlaybackManager.getInstance().updateTrackCoverUrl(coverUrl);
+      } catch (e) {
+        console.warn('update track cover url failed: ' +
+          (e instanceof Error ? e.message : JSON.stringify(e)));
+      }
     }
   }
 
@@ -342,7 +351,7 @@ struct LocalPlayer {
     try {
       const meta = await GequhaiApi.fetchSongMeta(song);
       if (meta.lrc.length > 0) {
-        this.applyMeta(meta.coverUrl.length > 0 ? meta.coverUrl : this.coverUrl, meta.lrc);
+        await this.applyMeta(meta.coverUrl.length > 0 ? meta.coverUrl : this.coverUrl, meta.lrc);
         SongMetaCache.put(this.context, this.currentKey, meta.coverUrl, meta.lrc);
       } else {
         this.lyricError = '该歌曲暂无歌词';

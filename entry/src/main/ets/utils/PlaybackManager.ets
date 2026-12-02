@@ -101,6 +101,16 @@ export class PlaybackManager {
     return this.currentTrack;
   }
 
+  /** 更新当前曲目的封面 URL，并同步到 AVSession 通知栏/锁屏。 */
+  async updateTrackCoverUrl(coverUrl: string): Promise<void> {
+    const track = this.currentTrack;
+    if (track === null) {
+      return;
+    }
+    track.coverUrl = coverUrl;
+    await this.updateMetadata(track);
+  }
+
   getLoopMode(): LoopMode {
     return this.loopMode;
   }
@@ -406,12 +416,6 @@ export class PlaybackManager {
       });
       player.on('timeUpdate', (time: number) => {
         this.positionMs = time;
-        // 播控中心每隔约 1 秒同步一次即可，避免频繁 IPC 造成超时。
-        const now = Date.now();
-        if (now - this.lastSessionUpdateMs >= 900) {
-          this.lastSessionUpdateMs = now;
-          this.updateSessionState();
-        }
         this.emitState();
       });
       player.on('durationUpdate', (duration: number) => {
@@ -561,9 +565,11 @@ export class PlaybackManager {
         assetId: item.key,
         title: item.title,
         artist: item.singer,
-        album: '歌曲海下载器',
-        mediaImage: item.coverUrl.length > 0 ? item.coverUrl : undefined
+        album: '歌曲海下载器'
       };
+      if (item.coverUrl.length > 0) {
+        metadata.mediaImage = item.coverUrl;
+      }
       await session.setAVMetadata(metadata);
     } catch (e) {
       console.warn('set metadata failed: ' + (e instanceof Error ? e.message : JSON.stringify(e)));
