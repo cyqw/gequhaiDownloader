@@ -48,6 +48,8 @@ export class PlaybackManager {
   private durationMs: number = 0;
   private lastSessionUpdateMs: number = 0;
   private sessionUpdating: boolean = false;
+  /** 定期同步播放进度到 AVSession 通知栏的定时器。 */
+  private sessionUpdateTimer: number | null = null;
 
   static getInstance(): PlaybackManager {
     if (PlaybackManager.instance === null) {
@@ -248,10 +250,19 @@ export class PlaybackManager {
 
   /** 停止当前播放并释放资源。 */
   stop(): void {
+    this.stopSessionUpdateTimer();
     this.releasePlayer();
     this.stopBackground();
     // 保留媒体会话，以便用户在播控中心重新开始播放。
     this.updateSessionState();
+  }
+
+  /** 停止向 AVSession 同步进度的定时器。 */
+  private stopSessionUpdateTimer(): void {
+    if (this.sessionUpdateTimer !== null) {
+      clearInterval(this.sessionUpdateTimer);
+      this.sessionUpdateTimer = null;
+    }
   }
 
   private nextIndex(step: number): number {
@@ -406,6 +417,7 @@ export class PlaybackManager {
         } else if (state === 'paused') {
           this.playing = false;
           this.emitState();
+          this.stopSessionUpdateTimer();
           this.updateSessionState();
         } else if (state === 'completed') {
           this.onCompleted();
@@ -417,6 +429,12 @@ export class PlaybackManager {
       player.on('timeUpdate', (time: number) => {
         this.positionMs = time;
         this.emitState();
+        // 使用定时器以固定频率同步进度到通知栏，避免 timeUpdate 事件过于频繁导致 IPC 超时。
+        if (this.sessionUpdateTimer === null && this.playing) {
+          this.sessionUpdateTimer = setInterval(() => {
+            this.updateSessionState();
+          }, 1000);
+        }
       });
       player.on('durationUpdate', (duration: number) => {
         this.durationMs = duration;
